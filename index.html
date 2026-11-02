@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-11-01T13:27:37.917Z">
+  <meta name="app-build" content="2026-11-02T16:32:23.105Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -570,6 +570,9 @@
   display:flex; align-items:center; justify-content:center; line-height:1; font-family:inherit; }
 .builder-sets-btn:active { opacity:.7; }
 .builder-sets-num { font-size:13px; font-weight:800; width:18px; text-align:center; }
+.builder-mode-sets { display:flex; flex-direction:column; gap:5px; flex-shrink:0; }
+.builder-mode-set-row { display:flex; align-items:center; justify-content:flex-end; gap:5px; }
+.builder-mode-set-label { width:38px; font-size:10px; font-weight:700; color:var(--txt2); }
 .builder-del-btn { background:none; border:none; color:var(--txt2); font-size:18px;
   cursor:pointer; padding:4px 6px; flex-shrink:0; line-height:1; opacity:.45; }
 .builder-del-btn:active { color:var(--red); opacity:1; }
@@ -1024,7 +1027,7 @@ svg.picker-bsvg polygon.bs { fill:#101020; stroke:#50506e; stroke-width:.4; curs
           <div id="app-version" style="font-size:11px;color:var(--txt2);text-align:center;margin-top:4px;opacity:.5"></div>
           <script>
             (function(){
-              var d = new Date('2026-11-01T13:27:37.917Z');
+              var d = new Date('2026-11-02T16:32:23.105Z');
               if (isNaN(d)) return;
               var pad = function(n){ return String(n).padStart(2,'0'); };
               document.getElementById('app-version').textContent =
@@ -2979,17 +2982,49 @@ let _builderTarget = 'draft'; // 'active' | 'draft'
 let _builderReorderMode = false;
 
 function _routinesToBuilderState(routines, name) {
+  const toBuilderExercise = (ex, rid) => {
+    const lib = EXERCISE_LIBRARY.find(e => e.name === ex.name);
+    const modeSetCounts = _builderHasSeparateModeSets(routines[rid]) ? {
+      heavy: _modeSetDefs(ex, 'heavy').length,
+      pump: _modeSetDefs(ex, 'pump').length
+    } : null;
+    return { name: ex.name, muscles: ex.muscles||[], img: ex.img||(lib&&lib.img)||'', key: ex.key||false, machine: ex.machine||'', variants: ex.variants, setCount: ex.sets.length, modeSetCounts };
+  };
   return {
     name,
     A: { label: routines.A.label||'Routine A', modes: routines.A.modes, exercises: routines.A.exercises.map(ex => {
-      const lib = EXERCISE_LIBRARY.find(e => e.name === ex.name);
-      return { name: ex.name, muscles: ex.muscles||[], img: ex.img||(lib&&lib.img)||'', key: ex.key||false, machine: ex.machine||'', variants: ex.variants, setCount: ex.sets.length };
+      return toBuilderExercise(ex, 'A');
     })},
     B: { label: routines.B.label||'Routine B', modes: routines.B.modes, exercises: routines.B.exercises.map(ex => {
-      const lib = EXERCISE_LIBRARY.find(e => e.name === ex.name);
-      return { name: ex.name, muscles: ex.muscles||[], img: ex.img||(lib&&lib.img)||'', key: ex.key||false, machine: ex.machine||'', variants: ex.variants, setCount: ex.sets.length };
+      return toBuilderExercise(ex, 'B');
     })}
   };
+}
+
+function _builderHasSeparateModeSets(routine) {
+  return String(_gUser?.email || '').toLowerCase() === 'noamweisbrun@gmail.com'
+    && Array.isArray(routine?.modes)
+    && routine.modes.includes('heavy')
+    && routine.modes.includes('pump');
+}
+
+function _builderSetsControl(ex, rid, idx) {
+  if (ex.modeSetCounts) {
+    return `<div class="builder-mode-sets">
+      ${['heavy','pump'].map(mode => `<div class="builder-mode-set-row">
+        <span class="builder-mode-set-label">${mode === 'heavy' ? 'Heavy' : 'Pump'}</span>
+        <button class="builder-sets-btn" onclick="event.stopPropagation();builderAdjModeSets('${rid}',${idx},'${mode}',-1)">−</button>
+        <span class="builder-sets-num">${ex.modeSetCounts[mode]}</span>
+        <button class="builder-sets-btn" onclick="event.stopPropagation();builderAdjModeSets('${rid}',${idx},'${mode}',1)">+</button>
+      </div>`).join('')}
+    </div>`;
+  }
+  return `<div class="builder-sets-ctrl">
+    <button class="builder-sets-btn" onclick="event.stopPropagation();builderAdjSets('${rid}',${idx},-1)">−</button>
+    <span class="builder-sets-num">${ex.setCount||3}</span>
+    <button class="builder-sets-btn" onclick="event.stopPropagation();builderAdjSets('${rid}',${idx},1)">+</button>
+    <span style="font-size:10px;color:var(--txt2);margin-left:2px">${t('sets')}</span>
+  </div>`;
 }
 
 function showBuilder(mode) {
@@ -3083,12 +3118,7 @@ function builderRenderTab() {
                 ? `<div class="builder-var-row"><span class="builder-var-lbl">⇄ ${escHtml(tEx(ex.variants[1]))}</span><button class="builder-var-swap" title="Make this the main exercise" onclick="event.stopPropagation();builderSwapVariant('${rid}',${idx})">↕</button><button class="builder-var-rm" title="${t('remove-variant')}" onclick="event.stopPropagation();builderRemoveVariant('${rid}',${idx})">✕</button></div>`
                 : `<button class="builder-var-add" onclick="event.stopPropagation();openVariantPicker('${rid}',${idx})">${t('add-variant')}</button>`}
             </div>
-            <div class="builder-sets-ctrl">
-              <button class="builder-sets-btn" onclick="event.stopPropagation();builderAdjSets('${rid}',${idx},-1)">−</button>
-              <span class="builder-sets-num">${ex.setCount||3}</span>
-              <button class="builder-sets-btn" onclick="event.stopPropagation();builderAdjSets('${rid}',${idx},1)">+</button>
-              <span style="font-size:10px;color:var(--txt2);margin-left:2px">${t('sets')}</span>
-            </div>
+            ${_builderSetsControl(ex, rid, idx)}
           </div>
         </div>
       </div>`;
@@ -3113,6 +3143,14 @@ function builderRenderTab() {
 function builderAdjSets(rid, idx, delta) {
   const ex = _builderState[rid].exercises[idx];
   ex.setCount = Math.max(1, Math.min(8, (ex.setCount||3) + delta));
+  builderRenderTab();
+}
+
+function builderAdjModeSets(rid, idx, mode, delta) {
+  const ex = _builderState[rid].exercises[idx];
+  if (!ex.modeSetCounts || !['heavy','pump'].includes(mode)) return;
+  ex.modeSetCounts[mode] = Math.max(1, Math.min(8, ex.modeSetCounts[mode] + delta));
+  ex.setCount = ex.modeSetCounts.heavy + ex.modeSetCounts.pump;
   builderRenderTab();
 }
 
@@ -3439,7 +3477,8 @@ function builderPickEx(libIdx) {
     const old = _builderState[rid].exercises[_builderSubstIdx];
     _builderState[rid].exercises[_builderSubstIdx] = {
       name: ex.name, muscles: ex.muscles||[], img: ex.img||'',
-      key: old.key||false, machine: '', setCount: old.setCount||3
+      key: old.key||false, machine: '', setCount: old.setCount||3,
+      modeSetCounts: old.modeSetCounts ? {...old.modeSetCounts} : null
     };
     document.getElementById('picker-wrap').classList.remove('active');
     _builderPickRid = null; _builderSubstIdx = null;
@@ -3462,7 +3501,8 @@ function builderPickEx(libIdx) {
     alert(ex.name + ' is already in Routine ' + rid);
     return;
   }
-  _builderState[rid].exercises.push({ name: ex.name, muscles: ex.muscles||[], img: ex.img||'', key: false, machine: '', setCount: 3 });
+  const modeSetCounts = _builderHasSeparateModeSets(_builderState[rid]) ? { heavy:3, pump:3 } : null;
+  _builderState[rid].exercises.push({ name: ex.name, muscles: ex.muscles||[], img: ex.img||'', key: false, machine: '', setCount: modeSetCounts ? 6 : 3, modeSetCounts });
   document.getElementById('picker-wrap').classList.remove('active');
   _builderPickRid = null;
   builderRenderTab();
@@ -3493,6 +3533,20 @@ function _builderResolveSets(ex, rid) {
   // Only generate blank sets for brand-new exercises with no known prescription.
   const existing = ROUTINES[rid]?.exercises.find(e => e.name === ex.name);
   const fallback = DEFAULT_ROUTINES[rid]?.exercises.find(e => e.name === ex.name);
+  if (ex.modeSetCounts) {
+    return ['heavy','pump'].flatMap(mode => {
+      const pattern = mode === 'heavy' ? /^(כבד|heavy)/i : /^(פאמפ|pump)/i;
+      const matchingDefs = source => (source?.sets || []).filter(def => pattern.test(String(def.n || '').trim()));
+      const existingDefs = matchingDefs(existing);
+      const fallbackDefs = matchingDefs(fallback);
+      const defs = existingDefs.length ? existingDefs : fallbackDefs;
+      const defaultLabel = mode === 'heavy' ? 'כבד' : 'פאמפ';
+      return Array.from({length: ex.modeSetCounts[mode]}, (_, i) => {
+        const src = defs[i] || defs[defs.length - 1];
+        return { n: src?.n || defaultLabel, w: '', r: src?.r || '' };
+      });
+    });
+  }
   const count = ex.setCount || 3;
   return Array.from({length: count}, (_, i) => {
     const src = existing?.sets[i];
