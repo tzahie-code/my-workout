@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-01T08:53:23.712Z">
+  <meta name="app-build" content="2026-12-01T08:56:54.034Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2863,9 +2863,11 @@ function programsRender() {
       <div class="prog-actions">
         <button class="prog-btn" style="background:var(--bg);color:var(--txt);border:1px solid var(--border)" onclick="showBuilder('active')">${t('edit')}</button>
         <button class="prog-btn" style="background:var(--bg);color:var(--txt2);border:1px solid var(--border)" onclick="copyActiveToDraft()">${t('copy-to-draft')}</button>
-        <button class="prog-share-btn" title="Export / Share PDF" onclick="showPdfOptions(ROUTINES, getCurrentProgramName())">📤</button>
       </div>
-    </div>`;
+    </div>
+    <button class="prog-btn" style="width:100%;margin-top:4px;background:var(--bg);color:var(--txt);border:1px solid var(--border)" onclick="exportCurrentRoutines()">
+      📤 ${getLang() === 'he' ? 'ייצוא שגרות נוכחיות' : 'Export Current Routines'}
+    </button>`;
 
   // ── Draft ──
   const draftHtml = draft ? `
@@ -6409,6 +6411,20 @@ function exportProgramPDFById(archiveId) {
 
 let _pdfExportPending = null;
 
+function exportCurrentRoutines() {
+  const routines = Object.fromEntries(['A','B'].map(rid => {
+    const routine = ROUTINES[rid];
+    const mode = getWorkoutMode(rid);
+    const exercises = routine.exercises.map(ex => ({
+      ...ex,
+      name: ex.variants?.[getVariantIdx(ex.name)] || ex.name,
+      sets: _modeSetDefs(ex, mode)
+    }));
+    return [rid, { ...routine, exercises, exportMode: mode }];
+  }));
+  exportProgramPDF(routines, getCurrentProgramName());
+}
+
 function showPdfOptions(routines, programName) {
   _pdfExportPending = { routines, programName };
   document.getElementById('pdf-opt-retired').checked = false;
@@ -6547,7 +6563,9 @@ async function exportProgramPDF(routines, programName, opts = {}) {
       doc.setFillColor(r,g,b);
       doc.roundedRect(ML, y, CW, hdrH, 2, 2, 'F');
       doc.setFontSize(10); doc.setFont('helvetica','bold'); doc.setTextColor(255,255,255);
-      doc.text(`${LABEL[rid]}  —  ${exList.length} exercises`, ML+4, y+6.2);
+      const mode = routines[rid]?.exportMode;
+      const modeLabel = mode ? (mode === 'pump' ? ' · Pump' : ' · Heavy') : '';
+      doc.text(`${LABEL[rid]}${modeLabel}  —  ${exList.length} exercises`, ML+4, y+6.2);
       if (routineMuscles) {
         doc.setFontSize(7.5); doc.setFont('helvetica','normal'); doc.setTextColor(255,255,255);
         doc.setGState(new doc.GState({opacity:0.8}));
@@ -6593,8 +6611,9 @@ async function exportProgramPDF(routines, programName, opts = {}) {
         // Sets · reps · weight
         // Weight: use program definition first, fall back to lastWeights prefs (from View Routine edits)
         const setsCount = ex.sets?.length || 0;
-        const prefW = prefs.lastWeights && prefs.lastWeights[ex.name];
-        const prefR = prefs.lastReps    && prefs.lastReps[ex.name];
+        const memoryKey = mode ? _modeMemoryKey(ex.name, mode) : ex.name;
+        const prefW = prefs.lastWeights?.[memoryKey];
+        const prefR = prefs.lastReps?.[memoryKey];
         const repsSet = [...new Set((ex.sets||[]).map((s,si) => s.r || (prefR && prefR[si]) || '').filter(Boolean))];
         const wtSet   = [...new Set((ex.sets||[]).map((s,si) => {
           const v = s.w || (prefW && prefW[si]) || '';
