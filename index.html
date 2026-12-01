@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-01T08:47:52.759Z">
+  <meta name="app-build" content="2026-12-01T08:53:23.712Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -6472,6 +6472,32 @@ async function exportProgramPDF(routines, programName, opts = {}) {
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
     const PW = 210, PH = 297, ML = 13, MR = 13, CW = PW - ML - MR;
 
+    // The built-in PDF fonts cannot encode Hebrew. Let the browser shape
+    // mixed-direction labels, then place the rendered text in the PDF.
+    function drawLabel(text, x, baseline, { size, color, style = 'normal', align = 'left' }) {
+      if (!/[\u0590-\u05ff\ufb1d-\ufb4f]/u.test(text)) {
+        doc.text(text, x, baseline, { align });
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const scale = 4;
+      const font = `${style} ${size * scale}px Arial, sans-serif`;
+      ctx.font = font;
+      canvas.width = Math.ceil(ctx.measureText(text).width) + 2 * scale;
+      canvas.height = Math.ceil(size * scale * 1.5);
+      ctx.font = font;
+      ctx.direction = /^[\s\p{P}]*[\u0590-\u05ff]/u.test(text) ? 'rtl' : 'ltr';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = color;
+      ctx.fillText(text, scale, size * scale);
+      const mm = 25.4 / (72 * scale);
+      const width = canvas.width * mm;
+      doc.addImage(canvas.toDataURL('image/png'), 'PNG',
+        x - (align === 'center' ? width / 2 : 0), baseline - size * scale * mm,
+        width, canvas.height * mm);
+    }
+
     // Pre-load all images in parallel — use the same fallback chain as the workout card
     const imgCache = {};
     const allExercises = [...(routines.A?.exercises||[]), ...(routines.B?.exercises||[])];
@@ -6494,7 +6520,7 @@ async function exportProgramPDF(routines, programName, opts = {}) {
     const exportDate = new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
     doc.text(`Exported ${exportDate}`, PW - MR, 11, { align:'right' });
     doc.setFontSize(20); doc.setFont('helvetica','bold'); doc.setTextColor(242,242,247);
-    doc.text(programName || 'My Program', ML, 24);
+    drawLabel(programName || 'My Program', ML, 24, { size:20, color:'#f2f2f7', style:'bold' });
     const countA = routines.A?.exercises?.length || 0, countB = routines.B?.exercises?.length || 0;
     doc.setFontSize(9); doc.setFont('helvetica','normal'); doc.setTextColor(142,142,154);
     doc.text(`Routine A: ${countA} exercises  ·  Routine B: ${countB} exercises`, ML, 32);
@@ -6554,7 +6580,7 @@ async function exportProgramPDF(routines, programName, opts = {}) {
 
         // Exercise name
         doc.setFontSize(10); doc.setFont('helvetica','bold'); doc.setTextColor(20,20,28);
-        doc.text(ex.name, tx, y + 6.5);
+        drawLabel(ex.name, tx, y + 6.5, { size:10, color:'#14141c', style:'bold' });
 
         // Muscles
         const lib = EXERCISE_LIBRARY.find(e => e.name === ex.name);
@@ -6585,7 +6611,8 @@ async function exportProgramPDF(routines, programName, opts = {}) {
         const machineNote = ex.machine || (prefs.machines && prefs.machines[ex.name]) || '';
         if (machineNote) {
           doc.setFontSize(7.5); doc.setFont('helvetica','italic'); doc.setTextColor(140,140,155);
-          doc.text(String(machineNote).substring(0,70), tx, y + 22.5);
+          drawLabel(String(machineNote).substring(0,70), tx, y + 22.5,
+            { size:7.5, color:'#8c8c9b', style:'italic' });
         }
 
         // Separator line
@@ -6635,7 +6662,7 @@ async function exportProgramPDF(routines, programName, opts = {}) {
           doc.roundedRect(ML, y, CW, cardH - 2, 2.5, 2.5, 'F');
 
           doc.setFontSize(9.5); doc.setFont('helvetica', 'bold'); doc.setTextColor(70, 70, 85);
-          doc.text(name, ML + 6, y + 7);
+          drawLabel(name, ML + 6, y + 7, { size:10, color:'#14141c', style:'bold' });
 
           const isSplit = pts.some(p => p.maxB != null);
           let bestStr;
@@ -6662,7 +6689,8 @@ async function exportProgramPDF(routines, programName, opts = {}) {
     for (let i = 1; i <= pageCount; i++) {
       doc.setPage(i);
       doc.setFontSize(7); doc.setFont('helvetica','normal'); doc.setTextColor(160,160,170);
-      doc.text(`${programName || 'My Program'}  ·  Page ${i} of ${pageCount}`, PW/2, PH-5, {align:'center'});
+      drawLabel(`${programName || 'My Program'}  ·  Page ${i} of ${pageCount}`, PW/2, PH-5,
+        { size:7, color:'#8c8c9b', align:'center' });
     }
 
     // ── Share or download ──
