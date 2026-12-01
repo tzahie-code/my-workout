@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-11-29T18:45:12.788Z">
+  <meta name="app-build" content="2026-12-01T08:47:52.759Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -309,9 +309,17 @@
     .set-ck:active { opacity: .7; }
     .set-ck.done { background: var(--green); border-color: var(--green); color: white; }
     /* Inline exercise note */
-    .ec-note-inp { width: 100%; font-size: 11px; color: var(--txt2);
+    .ec-note-wrap { display: grid; min-width: 0; margin-top: 2px; }
+    .ec-note-wrap::after, .ec-note-inp {
+      grid-area: 1 / 1; min-width: 0; box-sizing: border-box;
+      font: inherit; font-size: 11px; line-height: 1.4; padding: 1px 0;
+      border: none; border-bottom: 1px dashed transparent;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .ec-note-wrap::after { content: attr(data-note) " "; visibility: hidden; direction: rtl; }
+    .ec-note-inp { width: 100%; color: var(--txt2); resize: none; overflow: hidden;
       background: transparent; border: none; border-bottom: 1px dashed transparent;
-      outline: none; padding: 1px 0; margin-top: 2px; font-family: inherit;
+      outline: none;
       direction: rtl; text-align: left; }
     .rest-row { display: flex; align-items: center; gap: 4px; margin-bottom: 5px; flex-wrap: nowrap; }
     .rest-lbl { font-size: 10px; font-weight: 700; color: var(--txt2); flex-shrink: 0; }
@@ -5506,11 +5514,11 @@ function buildCard(ex, i) {
         ${tags ? `<div class="muscle-tags">${tags}${ytBtn(activeName)}</div>` : ytBtn(activeName)}
         ${(()=>{ const REST_OPTS=getRestOpts(); const prefs=_workoutRenderPrefs(); const savedRest=(prefs.rest&&prefs.rest[activeName])||''; return `<div class="rest-row" onclick="event.stopPropagation()"><span class="rest-lbl">${t('rest')}:</span><span class="rest-btns">${REST_OPTS.map(o=>`<button class="rest-opt${savedRest===o?' sel':''}" style="${savedRest===o?'background:'+color+';':''}" onclick="event.stopPropagation();saveRest('${activeName}','${o}',${i})">${o}</button>`).join('')}</span></div>`; })()}
         ${(()=>{ const s=getWorkoutWeightStatus(activeName); return s?`<div class="upscale-badge${s.type==='max'?' previous-max':''}">${s.type==='max'?'↩':'📈'} ${t(s.type==='max'?'previous-max':'last-increase')} ${s.value}</div>`:'';})()}
-        <input class="ec-note-inp" id="cm${i}" type="text" dir="rtl"
+        <div class="ec-note-wrap" data-note="${escHtml(ses.comment || '')}"><textarea class="ec-note-inp" id="cm${i}" rows="1" dir="rtl"
           placeholder="${t('note-placeholder')}"
-          value="${(ses.comment||'').replace(/"/g,'&quot;')}"
           onclick="event.stopPropagation()"
-          oninput="saveComment(${i},this.value)">
+          oninput="this.parentElement.dataset.note=this.value;saveComment(${i},this.value)">
+${escHtml(ses.comment || '')}</textarea></div>
         <div class="ec-row">${prescription ? `<span class="ec-mode-prescription">${prescription}</span>` : ''}${dots}${inProgress && !isExp ? `<span class="ec-prog-badge"><span class="ec-prog-dot"></span>${doneCnt}/${ses.sets.length}</span>` : ''}</div>
       </div>
       ${S.viewing ? '' : `<div class="ec-quick-wrap" onclick="event.stopPropagation()">
