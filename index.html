@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-01T08:56:54.034Z">
+  <meta name="app-build" content="2026-12-01T09:03:15.702Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2863,6 +2863,7 @@ function programsRender() {
       <div class="prog-actions">
         <button class="prog-btn" style="background:var(--bg);color:var(--txt);border:1px solid var(--border)" onclick="showBuilder('active')">${t('edit')}</button>
         <button class="prog-btn" style="background:var(--bg);color:var(--txt2);border:1px solid var(--border)" onclick="copyActiveToDraft()">${t('copy-to-draft')}</button>
+        <button class="prog-share-btn" title="Export / Share PDF" onclick="showPdfOptions(ROUTINES, getCurrentProgramName())">📤</button>
       </div>
     </div>
     <button class="prog-btn" style="width:100%;margin-top:4px;background:var(--bg);color:var(--txt);border:1px solid var(--border)" onclick="exportCurrentRoutines()">
@@ -6422,7 +6423,7 @@ function exportCurrentRoutines() {
     }));
     return [rid, { ...routine, exercises, exportMode: mode }];
   }));
-  exportProgramPDF(routines, getCurrentProgramName());
+  exportProgramPDF(routines, getCurrentProgramName(), { currentPrefs: getPrefs() });
 }
 
 function showPdfOptions(routines, programName) {
@@ -6487,6 +6488,25 @@ async function exportProgramPDF(routines, programName, opts = {}) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
     const PW = 210, PH = 297, ML = 13, MR = 13, CW = PW - ML - MR;
+    const currentPrefs = opts.currentPrefs;
+
+    function wrapDetails(details) {
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = 'italic 7.5px Arial, sans-serif';
+      const maxWidth = (CW - 32) * 72 / 25.4;
+      return details.flatMap(detail => String(detail).split(/\r?\n/).flatMap(paragraph => {
+        const lines = [];
+        let line = '';
+        for (const word of paragraph.split(/\s+/)) {
+          const next = line ? line + ' ' + word : word;
+          if (line && ctx.measureText(next).width > maxWidth) {
+            lines.push(line);
+            line = word;
+          } else line = next;
+        }
+        return [...lines, line];
+      }));
+    }
 
     // The built-in PDF fonts cannot encode Hebrew. Let the browser shape
     // mixed-direction labels, then place the rendered text in the PDF.
@@ -6574,10 +6594,25 @@ async function exportProgramPDF(routines, programName, opts = {}) {
       }
       y += hdrH + 4;
 
-      const prefs = getPrefs();
+      const prefs = currentPrefs || getPrefs();
 
       for (const ex of exList) {
-        const cardH = 27;
+        const memoryKey = currentPrefs && mode ? _modeMemoryKey(ex.name, mode) : ex.name;
+        const prefW = prefs.lastWeights?.[memoryKey];
+        const prefR = prefs.lastReps?.[memoryKey];
+        const machine = currentPrefs ? (prefs.machines?.[ex.name] ?? ex.machine) : (ex.machine || prefs.machines?.[ex.name]);
+        const details = currentPrefs ? wrapDetails([
+          ...(prefs.machineLabels?.[ex.name] || []).flatMap((label, i) => label ? [`M${i+1}: ${label}`] : []),
+          machine, prefs.comments?.[ex.name],
+          ...ex.sets.map((set, i) => {
+            const weight = prefW?.[i] ?? set.w;
+            const reps = prefR?.[i] || set.r;
+            const note = prefs.setNotes?.[ex.name]?.[i] ?? set.n;
+            return [`Set ${i+1}`, weight && String(weight), reps && `${reps} reps`, note].filter(Boolean).join(' · ');
+          })
+        ].filter(Boolean)) : [];
+        const firstDetails = details.slice(0, 45);
+        const cardH = 27 + firstDetails.length * 4;
         if (y + cardH > PH - 10) { doc.addPage(); y = 14; }
 
         // Card background
@@ -6598,7 +6633,8 @@ async function exportProgramPDF(routines, programName, opts = {}) {
 
         // Exercise name
         doc.setFontSize(10); doc.setFont('helvetica','bold'); doc.setTextColor(20,20,28);
-        drawLabel(ex.name, tx, y + 6.5, { size:10, color:'#14141c', style:'bold' });
+        const displayName = currentPrefs?.exNames?.[ex.name] || ex.name;
+        drawLabel(displayName, tx, y + 6.5, { size:10, color:'#14141c', style:'bold' });
 
         // Muscles
         const lib = EXERCISE_LIBRARY.find(e => e.name === ex.name);
@@ -6611,12 +6647,9 @@ async function exportProgramPDF(routines, programName, opts = {}) {
         // Sets · reps · weight
         // Weight: use program definition first, fall back to lastWeights prefs (from View Routine edits)
         const setsCount = ex.sets?.length || 0;
-        const memoryKey = mode ? _modeMemoryKey(ex.name, mode) : ex.name;
-        const prefW = prefs.lastWeights?.[memoryKey];
-        const prefR = prefs.lastReps?.[memoryKey];
-        const repsSet = [...new Set((ex.sets||[]).map((s,si) => s.r || (prefR && prefR[si]) || '').filter(Boolean))];
+        const repsSet = [...new Set((ex.sets||[]).map((s,si) => (currentPrefs && prefR?.[si]) || s.r || prefR?.[si] || '').filter(Boolean))];
         const wtSet   = [...new Set((ex.sets||[]).map((s,si) => {
-          const v = s.w || (prefW && prefW[si]) || '';
+          const v = currentPrefs ? (prefW?.[si] ?? s.w) : (s.w || prefW?.[si]);
           return (v && v !== '') ? String(v) : '';
         }).filter(Boolean))];
         const repsStr = repsSet.length ? repsSet.join('/') + ' reps' : '';
@@ -6627,11 +6660,27 @@ async function exportProgramPDF(routines, programName, opts = {}) {
         doc.text(statsArr.join('   '), tx, y + 17.5);
 
         // Machine / notes — use program def or prefs (from View Routine edits)
-        const machineNote = ex.machine || (prefs.machines && prefs.machines[ex.name]) || '';
-        if (machineNote) {
+        if (currentPrefs || machine) {
           doc.setFontSize(7.5); doc.setFont('helvetica','italic'); doc.setTextColor(140,140,155);
-          drawLabel(String(machineNote).substring(0,70), tx, y + 22.5,
+          const drawDetail = (line, baseline) => drawLabel(line, tx, baseline,
             { size:7.5, color:'#8c8c9b', style:'italic' });
+          if (currentPrefs) {
+            firstDetails.forEach((line, i) => drawDetail(line, y + 22.5 + i * 4));
+            if (details.length > firstDetails.length) {
+              for (let i = firstDetails.length; i < details.length; i++) {
+                if ((i - firstDetails.length) % 60 === 0) {
+                  doc.addPage();
+                  y = 14;
+                  drawLabel(displayName, tx, y, { size:7.5, color:'#8c8c9b', style:'italic' });
+                  y += 6;
+                }
+                drawDetail(details[i], y);
+                y += 4;
+              }
+              y += 4;
+              continue;
+            }
+          } else drawDetail(String(machine).substring(0,70), y + 22.5);
         }
 
         // Separator line
