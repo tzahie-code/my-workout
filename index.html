@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-08T08:46:07.938Z">
+  <meta name="app-build" content="2026-12-08T08:55:11.051Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -5423,7 +5423,7 @@ function buildCard(ex, i) {
       <span style="font-size:11px;flex-shrink:0">📍</span>
       <div class="ec-m-slots">${slots}</div>
       <button class="ec-add-m" onclick="event.stopPropagation();addMachineSlot(${i})">+M${machineLabels.length+1}</button>
-      <button class="ec-add-m" aria-label="Remove last machine slot" onclick="event.stopPropagation();removeLastMachineSlot(${i})">−M${machineLabels.length}</button>
+      <button class="ec-add-m" onclick="event.stopPropagation();resetMachineSplit(${i})">${getLang() === 'he' ? 'איפוס פיצול' : 'Reset split'}</button>
     </div>`;
   } else {
     mach = `<div class="ec-machine">
@@ -5833,23 +5833,24 @@ function addMachineSlot(ei) {
   wkRenderCard(ei);
 }
 
-function removeLastMachineSlot(ei) {
+function resetMachineSplit(ei) {
   const ex = S.session?.exercises[ei];
   if (!ex) return;
   const name = activeExName(ei);
   const p = getPrefs();
   const labels = p.machineLabels?.[name];
   if (!labels || labels.length < 2) return;
-  if (labels.at(-1) && !confirm(getLang() === 'he' ? 'להסיר את מיקום המכשיר האחרון?' : 'Remove the last machine location?')) return;
-  savePendingInputs();
-  if (labels.length > 2) {
-    p.machineLabels[name] = labels.slice(0, -1);
-  } else {
-    // Keep an explicit empty entry so sync doesn't bring back the split.
-    p.machineLabels[name] = [];
-    p.machines = { ...p.machines, [name]: labels[0] };
-    ex.machine = labels[0];
+  if (labels.slice(1).some(label => String(label ?? '').trim())) {
+    alert(getLang() === 'he'
+      ? 'יש לרוקן את מיקומי המכשירים הנוספים לפני איפוס הפיצול.'
+      : 'Clear the extra machine locations before resetting the split.');
+    return;
   }
+  savePendingInputs();
+  // Keep an explicit empty entry so sync doesn't bring back the split.
+  p.machineLabels[name] = [];
+  p.machines = { ...p.machines, [name]: labels[0] ?? '' };
+  ex.machine = p.machines[name];
   putPrefs(p);
   saveCurrentSession();
   wkRenderCard(ei);
