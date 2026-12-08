@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-01T09:03:15.702Z">
+  <meta name="app-build" content="2026-12-08T08:46:07.938Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -160,7 +160,7 @@
     .wk-ex-row span { font-size:11px; color:var(--txt2); font-weight:600; letter-spacing:.2px; }
     .wk-prog { height: 3px; background: var(--border); }
     .wk-fill { height: 100%; border-radius: 2px; transition: width .5s ease; }
-    .wk-body { padding: 12px 16px 60px; -webkit-user-select: none; user-select: none; }
+    .wk-body { padding: 12px 16px calc(60px + var(--wk-keyboard-inset, 0px)); -webkit-user-select: none; user-select: none; }
     .wk-body input, .wk-body textarea { -webkit-user-select: text; user-select: text; }
 
     /* ── EXERCISE CARD ── */
@@ -230,8 +230,8 @@
     .ec-machine-inp:focus { border-bottom-color: var(--border); color: var(--txt); }
     .ec-machine-inp::placeholder { color: #3a3a42; font-weight: 400; }
     /* Multi-machine mode */
-    .ec-mach-multi { flex-wrap: nowrap; gap: 6px; }
-    .ec-m-slots { display: flex; align-items: center; gap: 4px; }
+    .ec-mach-multi { flex-wrap: wrap; gap: 6px; }
+    .ec-m-slots { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
     .ec-m-slot { display: flex; align-items: center; gap: 2px; }
     .ec-mach-multi .ec-machine-inp { flex: none; width: 62px; }
     .ec-m-sep-slash { color: var(--border); font-size: 13px; margin: 0 1px; }
@@ -511,7 +511,7 @@
     /* push content above the floating timer bar on every screen */
     body.timer-active .home-body,
     body.timer-active .hist-body { padding-bottom: 180px !important; }
-    body.timer-active #wk-body   { padding-bottom: 180px !important; }
+    body.timer-active #wk-body   { padding-bottom: calc(180px + var(--wk-keyboard-inset, 0px)); }
     .rest-ov-box { display:flex; flex-direction:column; align-items:center; gap:10px;
       padding:24px 20px calc(24px + env(safe-area-inset-bottom,0px)); }
     .rest-ov-lbl { font-size:11px; font-weight:700; color:var(--txt2);
@@ -2408,8 +2408,9 @@ function _flushSessionToPrefs() {
     if (ex.comment != null) { if (!p.comments) p.comments = {}; p.comments[name] = ex.comment; }
     if (ex.machine != null) { if (!p.machines) p.machines = {}; p.machines[name] = ex.machine; }
     if (!p.setNotes) p.setNotes = {};
-    if (!p.setNotes[name]) p.setNotes[name] = {};
-    ex.sets.forEach((set, si) => { if (set.note != null) p.setNotes[name][si] = set.note; });
+    const noteKey = workoutSetNoteKey(name, S.session.mode);
+    if (!p.setNotes[noteKey]) p.setNotes[noteKey] = {};
+    ex.sets.forEach((set, si) => { if (set.note != null) p.setNotes[noteKey][si] = set.note; });
     putPrefs(p);
   });
 }
@@ -4938,11 +4939,24 @@ function getWorkoutMode(rid) {
   if (!routineSupportsModes(rid)) return null;
   return getPrefs().workoutModes?.[rid] === 'pump' ? 'pump' : 'heavy';
 }
+function noamModeReps(mode) {
+  if (String(_gUser?.email || '').toLowerCase() !== 'noamweisbrun@gmail.com') return '';
+  return mode === 'heavy' ? '6-8' : mode === 'pump' ? '12-15' : '';
+}
+function workoutSetNoteKey(name, mode) {
+  return noamModeReps(mode) ? `${name}::${mode}::notes-v2` : name;
+}
+function workoutSetNote(prefs, name, mode, index, definition) {
+  return prefs.setNotes?.[workoutSetNoteKey(name, mode)]?.[index]
+    ?? (noamModeReps(mode) ? '' : (definition?.n || ''));
+}
 function _modeSetDefs(ex, mode) {
   if (!mode) return ex.sets || [];
   const match = mode === 'heavy' ? /^(כבד|heavy)/i : /^(פאמפ|pump)/i;
   const filtered = (ex.sets || []).filter(def => match.test(String(def.n || '').trim()));
-  return filtered.length ? filtered : (ex.sets || []);
+  const defs = filtered.length ? filtered : (ex.sets || []);
+  const reps = noamModeReps(mode);
+  return reps ? defs.map(def => ({ ...def, r: reps })) : defs;
 }
 function _modeMemoryKey(exName, mode = S.session?.mode) {
   return mode ? `${exName}::${mode}` : exName;
@@ -4955,13 +4969,12 @@ function _newSessionExercises(rid, mode) {
     return {
       name: ex.name,
       activeName: aName,
-      machine: (p.machines && p.machines[aName]) || ex.machine || '',
+      machine: p.machines?.[aName] ?? ex.machine ?? '',
       comment: (p.comments && p.comments[aName]) || '',
       variantIdx: vIdx,
       sets: _modeSetDefs(ex, mode).map((def, si) => ({
         w:null, r:null, done:false,
-        note: (p.setNotes && p.setNotes[aName] && p.setNotes[aName][si] != null)
-          ? p.setNotes[aName][si] : (def.n || '')
+        note: workoutSetNote(p, aName, mode, si, def)
       }))
     };
   });
@@ -5128,6 +5141,16 @@ function _reconcileSession(session, rid) {
   // (e.g. user added an exercise via builder while a session was in progress)
   const p = getPrefs();
   const mode = session.mode || getWorkoutMode(rid);
+  if (noamModeReps(mode) && !session.noamSetNotesV2) {
+    for (const ex of session.exercises) {
+      ex.sets.forEach((set, i) => {
+        if (set.done) return;
+        set.note = workoutSetNote(p, ex.activeName || ex.name, mode, i);
+        delete set._pr;
+      });
+    }
+    session.noamSetNotesV2 = true;
+  }
   // Keep an in-progress Noam session aligned with the corrected machine-row
   // exercise instead of adding it as an eleventh exercise.
   if (ROUTINES[rid].exercises.some(ex => ex.name === 'Chest Supported Machine Row')) {
@@ -5164,13 +5187,12 @@ function _reconcileSession(session, rid) {
     const aName = ex.variants ? ex.variants[vIdx||0] : ex.name;
     session.exercises.push({
       name: ex.name,
-      machine:    (p.machines  && p.machines[aName])  || ex.machine || '',
+      machine:    p.machines?.[aName] ?? ex.machine ?? '',
       comment:    (p.comments  && p.comments[aName])  || '',
       variantIdx: vIdx,
       sets: _modeSetDefs(ex, mode).map((def,si) => ({
         w: null, r: null, done: false,
-        note: (p.setNotes && p.setNotes[aName] && p.setNotes[aName][si] != null)
-                ? p.setNotes[aName][si] : (def.n||'')
+        note: workoutSetNote(p, aName, mode, si, def)
       }))
     });
   });
@@ -5401,6 +5423,7 @@ function buildCard(ex, i) {
       <span style="font-size:11px;flex-shrink:0">📍</span>
       <div class="ec-m-slots">${slots}</div>
       <button class="ec-add-m" onclick="event.stopPropagation();addMachineSlot(${i})">+M${machineLabels.length+1}</button>
+      <button class="ec-add-m" aria-label="Remove last machine slot" onclick="event.stopPropagation();removeLastMachineSlot(${i})">−M${machineLabels.length}</button>
     </div>`;
   } else {
     mach = `<div class="ec-machine">
@@ -5607,6 +5630,8 @@ function saveLastWeights(exName, sets) {
   putPrefs(p);
 }
 function prevSetR(name, idx, baseName) {
+  const prescribed = noamModeReps(S.session?.mode);
+  if (prescribed) return prescribed;
   const p = _workoutRenderPrefs();
   const _pr = p.lastReps?.[_modeMemoryKey(name)]?.[idx];
   if (_pr != null && _pr !== '') return _pr;
@@ -5808,12 +5833,35 @@ function addMachineSlot(ei) {
   wkRenderCard(ei);
 }
 
+function removeLastMachineSlot(ei) {
+  const ex = S.session?.exercises[ei];
+  if (!ex) return;
+  const name = activeExName(ei);
+  const p = getPrefs();
+  const labels = p.machineLabels?.[name];
+  if (!labels || labels.length < 2) return;
+  if (labels.at(-1) && !confirm(getLang() === 'he' ? 'להסיר את מיקום המכשיר האחרון?' : 'Remove the last machine location?')) return;
+  savePendingInputs();
+  if (labels.length > 2) {
+    p.machineLabels[name] = labels.slice(0, -1);
+  } else {
+    // Keep an explicit empty entry so sync doesn't bring back the split.
+    p.machineLabels[name] = [];
+    p.machines = { ...p.machines, [name]: labels[0] };
+    ex.machine = labels[0];
+  }
+  putPrefs(p);
+  saveCurrentSession();
+  wkRenderCard(ei);
+}
+
 function saveSetNote(ei, si, val) {
   if (!S.session || !S.session.exercises[ei]) return;
   S.session.exercises[ei].sets[si].note = val;
+  if (noamModeReps(S.session.mode)) S.session.noamSetNotesV2 = true;
   const p = getPrefs();
   if (!p.setNotes) p.setNotes = {};
-  const key = activeExName(ei);
+  const key = workoutSetNoteKey(activeExName(ei), S.session.mode);
   if (!p.setNotes[key]) p.setNotes[key] = {};
   p.setNotes[key][si] = val;
   putPrefs(p);
@@ -5940,8 +5988,7 @@ function switchVariant(ei) {
       delete set._pw; delete set._pr;
       // Inherit set notes from the main exercise when the variant has none saved
       const modeDefs = _modeSetDefs(ex, S.session.mode);
-      set.note = (p.setNotes && p.setNotes[newName] && p.setNotes[newName][si] != null)
-                   ? p.setNotes[newName][si] : (modeDefs[si]?.n || '');
+      set.note = workoutSetNote(p, newName, S.session.mode, si, modeDefs[si]);
     }
   });
   wkRenderCard(ei);
@@ -6599,7 +6646,7 @@ async function exportProgramPDF(routines, programName, opts = {}) {
       for (const ex of exList) {
         const memoryKey = currentPrefs && mode ? _modeMemoryKey(ex.name, mode) : ex.name;
         const prefW = prefs.lastWeights?.[memoryKey];
-        const prefR = prefs.lastReps?.[memoryKey];
+        const prefR = currentPrefs && noamModeReps(mode) ? undefined : prefs.lastReps?.[memoryKey];
         const machine = currentPrefs ? (prefs.machines?.[ex.name] ?? ex.machine) : (ex.machine || prefs.machines?.[ex.name]);
         const details = currentPrefs ? wrapDetails([
           ...(prefs.machineLabels?.[ex.name] || []).flatMap((label, i) => label ? [`M${i+1}: ${label}`] : []),
@@ -6607,7 +6654,7 @@ async function exportProgramPDF(routines, programName, opts = {}) {
           ...ex.sets.map((set, i) => {
             const weight = prefW?.[i] ?? set.w;
             const reps = prefR?.[i] || set.r;
-            const note = prefs.setNotes?.[ex.name]?.[i] ?? set.n;
+            const note = workoutSetNote(prefs, ex.name, mode, i, set);
             return [`Set ${i+1}`, weight && String(weight), reps && `${reps} reps`, note].filter(Boolean).join(' · ');
           })
         ].filter(Boolean)) : [];
@@ -6998,16 +7045,34 @@ else {
 
 // ── Scroll focused input above the keyboard on mobile ───────────────────────
 (function () {
+  const viewport = window.visualViewport;
+  const workout = document.getElementById('screen-workout');
+  let pendingScroll;
+  const isField = el => el?.matches('input, textarea, select');
+  function updateKeyboardRoom(el) {
+    const inset = viewport && workout.contains(el) && isField(el)
+      ? Math.max(0, document.documentElement.clientHeight - viewport.height) : 0;
+    workout.style.setProperty('--wk-keyboard-inset', `${inset}px`);
+  }
   function nudgeIntoView(el) {
-    if (!el || !el.matches('input, textarea, select')) return;
-    // Small delay so the keyboard has time to animate in
-    setTimeout(() => {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    clearTimeout(pendingScroll);
+    updateKeyboardRoom(el);
+    if (!isField(el)) return;
+    pendingScroll = setTimeout(() => {
+      if (el !== document.activeElement) return;
+      const rect = el.getBoundingClientRect();
+      const top = viewport?.offsetTop || 0;
+      const bottom = top + (viewport?.height || window.innerHeight);
+      if (rect.top < top || rect.bottom > bottom) el.scrollIntoView({ block: 'center' });
     }, 320);
   }
 
   // Fire when any input gains focus
   document.addEventListener('focusin', e => nudgeIntoView(e.target));
+  document.addEventListener('focusout', () => {
+    clearTimeout(pendingScroll);
+    updateKeyboardRoom(null);
+  });
 
   // On iOS the visualViewport shrinks when the keyboard appears —
   // scroll again at that moment so the element lands precisely above it
