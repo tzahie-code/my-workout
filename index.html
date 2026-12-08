@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-08T09:13:21.836Z">
+  <meta name="app-build" content="2026-12-08T09:18:47.071Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1513,7 +1513,7 @@ const HE_EXERCISE_NAMES = {
   'Incline Dumbbell Press':'לחיצת חזה בשיפוע',
   'Decline Dumbbell Press':'לחיצת חזה שיפוע שלילי',
   'Pec Deck':'פרפר',
-  'Cable Crossover':'כבל קרוס',
+  'Cable Crossover':'קרוס בכבלים בגובה החזה',
   'Cable Crossover (High to Low)':'קרוס בכבלים מלמעלה למטה',
   'Cable Crossover (Low to High)':'קרוס בכבלים מלמטה למעלה',
   'Dumbbell Flyes':'פרפר עם משקולות',
@@ -1727,6 +1727,7 @@ function t(key) {
 }
 function tEx(name) {
   if (!name) return name;
+  if (name === 'Cable Crossover' && getLang() !== 'he') return 'Cable Crossover (Mid Pulley)';
   if (getLang() !== 'he') return name;
   return HE_EXERCISE_NAMES[name] || name;
 }
@@ -2097,7 +2098,7 @@ const EXERCISE_LIBRARY = [
   { name:'Shrugs',                    muscles:['upper-back'],                          img:'https://fitnessprogramer.com/wp-content/uploads/2021/10/smith-machine-shrug.gif' },
   { name:'Dumbbell Shrugs',           muscles:['upper-back'],                          img:'https://fitnessprogramer.com/wp-content/uploads/2021/04/Dumbbell-Shrug.gif' },
   { name:'Smith Incline Press',       muscles:['chest','shoulder','tricep'],           img:'https://fitnessprogramer.com/wp-content/uploads/2021/06/Smith-Machine-Incline-Bench-Press.gif' },
-  { name:'Cable Fly',                 muscles:['chest'],                               img:'https://fitnessprogramer.com/wp-content/uploads/2021/02/Cable-Crossover.gif' },
+  { name:'Cable Fly',                 muscles:['chest'], hiddenAlias:true,              img:'https://fitnessprogramer.com/wp-content/uploads/2021/02/Cable-Crossover.gif' },
   { name:'Bayesian Cable Curl',       muscles:['bicep'],                               img:'https://fitnessprogramer.com/wp-content/uploads/2021/02/One-Arm-Cable-Curl.gif' },
   { name:'Cable Rope Hammer Curl',    muscles:['bicep','forearm'],                     img:'https://fitnessprogramer.com/wp-content/uploads/2021/06/rope-bicep-curls.gif' },
   { name:'Cable Bar Curl',            muscles:['bicep'],                               img:'https://fitnessprogramer.com/wp-content/uploads/2021/02/cable-curl.gif' },
@@ -2182,12 +2183,13 @@ function _buildLibDiagram() {
 function libraryRender() {
   const el = document.getElementById('library-body');
   // Exclude group-alias entries (e.g. 'Hammer Curl / Cable Hammer Curl') — individual variants are already listed
-  let filtered = (EXERCISE_LIBRARY.filter(e => !e.name.includes(' / ')));
+  let filtered = EXERCISE_LIBRARY.filter(e => !e.hiddenAlias && !e.name.includes(' / '));
   if (_libFilter) filtered = filtered.filter(e => e.muscles.includes(_libFilter));
   if (_libSearch) {
     const q = _libSearch;
     filtered = filtered.filter(e => {
-      const nameMatch   = e.name.toLowerCase().includes(q);
+      const nameMatch   = tEx(e.name).toLowerCase().includes(q) || e.name.toLowerCase().includes(q)
+        || (e.name === 'Cable Crossover' && 'cable fly'.includes(q));
       const muscleMatch = (e.muscles||[]).some(m =>
         tM(m).toLowerCase().includes(q) || (MUSCLE_LABELS[m]||m).toLowerCase().includes(q) || m.toLowerCase().includes(q));
       return nameMatch || muscleMatch;
@@ -3418,12 +3420,13 @@ function pickerSearchInput(val) {
 
 function pickerRender() {
   // Exclude group-alias entries (name contains ' / ') — individuals are already listed
-  let filtered = EXERCISE_LIBRARY.filter(e => !e.name.includes(' / '));
+  let filtered = EXERCISE_LIBRARY.filter(e => !e.hiddenAlias && !e.name.includes(' / '));
   if (_pickerFilter) filtered = filtered.filter(e => e.muscles.includes(_pickerFilter));
   if (_pickerSearch) {
     const q = _pickerSearch;
     filtered = filtered.filter(e => {
-      const nameMatch = e.name.toLowerCase().includes(q);
+      const nameMatch = tEx(e.name).toLowerCase().includes(q) || e.name.toLowerCase().includes(q)
+        || (e.name === 'Cable Crossover' && 'cable fly'.includes(q));
       const muscleMatch = (e.muscles||[]).some(m => tM(m).toLowerCase().includes(q) || (MUSCLE_LABELS[m]||m).toLowerCase().includes(q) || m.toLowerCase().includes(q));
       return nameMatch || muscleMatch;
     });
