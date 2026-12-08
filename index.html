@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-08T09:18:47.071Z">
+  <meta name="app-build" content="2026-12-08T13:34:06.245Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3630,14 +3630,13 @@ function showSettings() {
     alarmToggle.textContent = s.restAlarm ? 'ON' : 'OFF';
     alarmToggle.classList.toggle('on', !!s.restAlarm);
   }
-  // Grey out only the dependent rows when countdown is disabled
+  // Rest choices are also used as exercise markers without a countdown.
   const timerOff = !s.restCountdown;
-  ['rest-alarm-row', 'rest-opts-row'].forEach(id => {
-    const row = document.getElementById(id);
-    if (!row) return;
-    row.style.opacity = timerOff ? '0.35' : '1';
-    row.style.pointerEvents = timerOff ? 'none' : '';
-  });
+  const alarmRow = document.getElementById('rest-alarm-row');
+  if (alarmRow) {
+    alarmRow.style.opacity = timerOff ? '0.35' : '1';
+    alarmRow.style.pointerEvents = timerOff ? 'none' : '';
+  }
   _setLangBtn(s.lang || 'en');
   const opts = getRestOpts();
   const container = document.getElementById('rest-opts-inputs');
@@ -7056,36 +7055,44 @@ else {
   const viewport = window.visualViewport;
   const workout = document.getElementById('screen-workout');
   let pendingScroll;
+  let lastViewportHeight = viewport?.height;
   const isField = el => el?.matches('input, textarea, select');
-  function updateKeyboardRoom(el) {
-    const inset = viewport && workout.contains(el) && isField(el)
+  function updateKeyboardRoom() {
+    const inset = viewport && workout.classList.contains('active')
       ? Math.max(0, document.documentElement.clientHeight - viewport.height) : 0;
     workout.style.setProperty('--wk-keyboard-inset', `${inset}px`);
   }
   function nudgeIntoView(el) {
     clearTimeout(pendingScroll);
-    updateKeyboardRoom(el);
-    if (!isField(el)) return;
+    updateKeyboardRoom();
+    if (!isField(el) || !workout.contains(el)) return;
     pendingScroll = setTimeout(() => {
       if (el !== document.activeElement) return;
       const rect = el.getBoundingClientRect();
       const top = viewport?.offsetTop || 0;
       const bottom = top + (viewport?.height || window.innerHeight);
-      if (rect.top < top || rect.bottom > bottom) el.scrollIntoView({ block: 'center' });
-    }, 320);
+      const header = workout.querySelector('.wk-hd');
+      const visibleTop = Math.max(top, header?.getBoundingClientRect().bottom || 0) + 8;
+      const visibleBottom = bottom - 8;
+      if (rect.bottom > visibleBottom) window.scrollBy(0, rect.bottom - visibleBottom);
+      else if (rect.top < visibleTop) window.scrollBy(0, rect.top - visibleTop);
+    }, 150);
   }
 
   // Fire when any input gains focus
   document.addEventListener('focusin', e => nudgeIntoView(e.target));
   document.addEventListener('focusout', () => {
     clearTimeout(pendingScroll);
-    updateKeyboardRoom(null);
   });
+  // Respect a manual swipe while the keyboard is open.
+  workout.addEventListener('touchmove', () => clearTimeout(pendingScroll), { passive: true });
 
   // On iOS the visualViewport shrinks when the keyboard appears —
   // scroll again at that moment so the element lands precisely above it
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => {
+      if (viewport.height === lastViewportHeight) return;
+      lastViewportHeight = viewport.height;
       const el = document.activeElement;
       nudgeIntoView(el);
     });
