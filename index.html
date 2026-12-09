@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-08T13:34:06.245Z">
+  <meta name="app-build" content="2026-12-09T12:57:54.571Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -5205,7 +5205,23 @@ function _reconcileSession(session, rid) {
 }
 
 function startWorkout(rid) {
-  const saved = loadCurrentSession();
+  let saved = loadCurrentSession();
+  const now = Date.now();
+  const started = Number(saved?.session?.startTime || saved?.session?.id);
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  if (saved && !saved.viewing && started > 0 && started < today.getTime()) {
+    const sameRoutine = saved.rid === rid;
+    const message = getLang() === 'he'
+      ? 'יש אימון שלא הסתיים מיום קודם. אישור ימחק את האימון שלא נשמר ויתחיל אימון חדש.'
+        + (sameRoutine ? ' ביטול ימשיך את האימון הקודם עם תאריך ושעת ההתחלה המקוריים.' : ' ביטול ישאיר את האימון הקודם פתוח.')
+      : 'There is an unfinished workout from an earlier day. OK discards that unfinished workout and starts a new one.'
+        + (sameRoutine ? ' Cancel resumes it with its original start date and time.' : ' Cancel keeps the unfinished workout.');
+    if (confirm(message)) {
+      clearCurrentSession();
+      saved = null;
+    } else if (!sameRoutine) return;
+  }
   // Resume an active (non-view) session for the same routine
   if (saved && saved.rid === rid && !saved.viewing) {
     _reconcileSession(saved.session, rid); // merge any newly added exercises
@@ -5230,7 +5246,6 @@ function startWorkout(rid) {
   }
   S.rid = rid; S.expanded = null; S.viewing = false;
   const mode = getWorkoutMode(rid);
-  const now = Date.now();
   S.session = {
     id: now, routine: rid, mode,
     startTime: now, endTime: null, updatedAt: now,
