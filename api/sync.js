@@ -1,4 +1,5 @@
 import { seedNoamProgram } from './noam-program.js';
+import { correctDec9WorkoutDate } from './dec9-workout-date.js';
 
 export const config = { runtime: 'edge' };
 
@@ -109,7 +110,7 @@ export default async function handler(req) {
       );
       return ok({ data: seeded.data, email });
     }
-    return ok({ data: storedData, email });
+    return ok({ data: correctDec9WorkoutDate(storedData, email), email });
   }
 
   // ── POST — save user data ─────────────────────────────────
@@ -167,7 +168,7 @@ export default async function handler(req) {
     } else {
       seeded.data.currentSessionUpdatedAt = incomingRevision;
     }
-    const dataStr = JSON.stringify(seeded.data);
+    const dataStr = JSON.stringify(correctDec9WorkoutDate(seeded.data, email));
     await tursoExec(
       `INSERT INTO user_data (user_id, email, data, updated_at) VALUES (?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
