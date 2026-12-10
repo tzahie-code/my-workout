@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="My Workout">
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.json">
-  <meta name="app-build" content="2026-12-09T13:04:12.382Z">
+  <meta name="app-build" content="2026-12-10T13:55:29.944Z">
   <title>My Workout</title>
   <!-- jsPDF loaded on-demand only when user exports PDF (saves ~200KB parse on every boot) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -5214,18 +5214,27 @@ function _reconcileSession(session, rid) {
   }
   ROUTINES[rid].exercises.forEach(ex => {
     const already = session.exercises.find(e => e.name === ex.name);
-    if (already) return; // already in session
-    const vIdx  = ex.variants ? getVariantIdx(ex.name) : undefined;
+    if (already && !noamModeReps(mode)) return;
+    const vIdx = ex.variants ? (already?.variantIdx ?? getVariantIdx(ex.name)) : undefined;
     const aName = ex.variants ? ex.variants[vIdx||0] : ex.name;
+    const makeSet = (def, si) => ({
+      w: null, r: null, done: false,
+      note: workoutSetNote(p, aName, mode, si, def)
+    });
+    const defs = _modeSetDefs(ex, mode);
+    if (already) {
+      // An older saved session may have fewer rows than the updated program.
+      for (let si = already.sets.length; si < defs.length; si++) {
+        already.sets.push(makeSet(defs[si], si));
+      }
+      return;
+    }
     session.exercises.push({
       name: ex.name,
       machine:    p.machines?.[aName] ?? ex.machine ?? '',
       comment:    (p.comments  && p.comments[aName])  || '',
       variantIdx: vIdx,
-      sets: _modeSetDefs(ex, mode).map((def,si) => ({
-        w: null, r: null, done: false,
-        note: workoutSetNote(p, aName, mode, si, def)
-      }))
+      sets: defs.map(makeSet)
     });
   });
 }
@@ -7094,53 +7103,18 @@ else {
   _showAuthForm();
 }
 
-// ── Scroll focused input above the keyboard on mobile ───────────────────────
+// Give the keyboard room without overriding the browser's focus scrolling.
 (function () {
   const viewport = window.visualViewport;
   const workout = document.getElementById('screen-workout');
-  let pendingScroll;
-  let lastViewportHeight = viewport?.height;
-  const isField = el => el?.matches('input, textarea, select');
+  if (!viewport) return;
   function updateKeyboardRoom() {
-    const inset = viewport && workout.classList.contains('active')
+    const inset = viewport.scale === 1 && workout.classList.contains('active')
       ? Math.max(0, document.documentElement.clientHeight - viewport.height) : 0;
     workout.style.setProperty('--wk-keyboard-inset', `${inset}px`);
   }
-  function nudgeIntoView(el) {
-    clearTimeout(pendingScroll);
-    updateKeyboardRoom();
-    if (!isField(el) || !workout.contains(el)) return;
-    pendingScroll = setTimeout(() => {
-      if (el !== document.activeElement) return;
-      const rect = el.getBoundingClientRect();
-      const top = viewport?.offsetTop || 0;
-      const bottom = top + (viewport?.height || window.innerHeight);
-      const header = workout.querySelector('.wk-hd');
-      const visibleTop = Math.max(top, header?.getBoundingClientRect().bottom || 0) + 8;
-      const visibleBottom = bottom - 8;
-      if (rect.bottom > visibleBottom) window.scrollBy(0, rect.bottom - visibleBottom);
-      else if (rect.top < visibleTop) window.scrollBy(0, rect.top - visibleTop);
-    }, 150);
-  }
-
-  // Fire when any input gains focus
-  document.addEventListener('focusin', e => nudgeIntoView(e.target));
-  document.addEventListener('focusout', () => {
-    clearTimeout(pendingScroll);
-  });
-  // Respect a manual swipe while the keyboard is open.
-  workout.addEventListener('touchmove', () => clearTimeout(pendingScroll), { passive: true });
-
-  // On iOS the visualViewport shrinks when the keyboard appears —
-  // scroll again at that moment so the element lands precisely above it
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => {
-      if (viewport.height === lastViewportHeight) return;
-      lastViewportHeight = viewport.height;
-      const el = document.activeElement;
-      nudgeIntoView(el);
-    });
-  }
+  workout.addEventListener('focusin', updateKeyboardRoom);
+  viewport.addEventListener('resize', updateKeyboardRoom);
 })();
 </script>
 <script>
